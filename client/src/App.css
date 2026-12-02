@@ -11,6 +11,15 @@
   --container: 1200px;
   --nav-h: 64px;
 
+  /* Saturated signals (research: one vivid hue per meaning). */
+  --color-accent: oklch(83% 0.16 74);
+  --color-focus: oklch(83% 0.16 74);
+  --color-accent-soft: oklch(30% 0.07 74);
+  --color-cool: oklch(85% 0.13 205);
+  --color-cool-soft: oklch(28% 0.06 208);
+  --glow-accent: 0 10px 32px -10px color-mix(in oklab, var(--color-accent) 70%, transparent);
+  --glow-cool: 0 0 24px -6px color-mix(in oklab, var(--color-cool) 55%, transparent);
+
   /* Logo metal ramp: brushed steel, cool-tinted to sit on graphite. */
   --metal-hi: oklch(97% 0.004 250);
   --metal-mid: oklch(76% 0.01 250);
@@ -175,7 +184,8 @@ a.measured:hover {
   cursor: pointer;
   transition:
     background-color var(--dur-short) var(--ease-out),
-    border-color var(--dur-short) var(--ease-out);
+    border-color var(--dur-short) var(--ease-out),
+    box-shadow var(--dur-short) var(--ease-out);
 }
 .btn:hover:not(:disabled) {
   background: color-mix(in oklab, var(--color-paper-2), var(--color-ink) 8%);
@@ -194,6 +204,7 @@ a.measured:hover {
 }
 .btn--primary:hover:not(:disabled) {
   background: color-mix(in oklab, var(--color-accent), var(--color-ink) 22%);
+  box-shadow: var(--glow-accent);
 }
 .btn--primary:active:not(:disabled) {
   background: color-mix(in oklab, var(--color-accent), var(--color-paper) 12%);

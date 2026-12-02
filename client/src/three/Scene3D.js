@@ -1,6 +1,7 @@
 import { Suspense, useMemo, useRef } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { ContactShadows, Environment } from "@react-three/drei";
+import { Bloom, EffectComposer, Vignette } from "@react-three/postprocessing";
 import * as THREE from "three";
 import { prefersReducedMotion, sceneState } from "../motion/sceneState";
 
@@ -12,6 +13,10 @@ const GLASS = "#e8ecf1";
 const SMOKE = "#56606b"; // graphite smoke inside the glass
 const AMBER = "#f0b54a"; // --color-accent: a person (the shared block)
 const STEEL = "#cfd4db";
+
+// Light inside each block: one hue per stored image. The shared block keeps
+// amber (a person); the rest span the spectrum without flooding the page.
+const CORE_HUES = ["#38e1f0", "#ff6b6b", "#8b7cff", "#b6f36a", "#4c8dff", "#ff5fd2", "#4ff2b5", "#ffb547"];
 
 const BLOCK = 1; // each of the 8 blocks
 const GAP = 0.035;
@@ -60,9 +65,18 @@ const FLOW_FRAG = /* glsl */ `
     col += vec3(0.018, 0.032, 0.055) * smoothstep(1.1, 0.0, length(vUv - vec2(0.82, 0.78)));
     col += vec3(0.045, 0.03, 0.0) * smoothstep(0.9, 0.0, length(vUv - vec2(0.12, 0.12))) * 0.7;
 
+    // Dot-matrix grid, lit where the flow is bright and near the cube (right side).
+    vec2 grid = vUv * vec2(72.0, 40.5);
+    vec2 cell = fract(grid) - 0.5;
+    float dotMask = smoothstep(0.12, 0.04, length(cell));
+    float nearCube = smoothstep(0.75, 0.0, length((vUv - vec2(0.66, 0.5)) * vec2(1.6, 1.0)));
+    float pulse = 0.5 + 0.5 * sin(uTime * 0.8 - length(vUv - vec2(0.66, 0.5)) * 18.0);
+    col += vec3(0.22, 0.85, 0.95) * dotMask * (0.008 + 0.13 * nearCube * (0.45 + 0.55 * pulse)) * (0.6 + n);
+
     // Vignette keeps the edges under the UI quiet.
     col *= mix(0.72, 1.0, smoothstep(1.05, 0.25, length((vUv - 0.5) * vec2(1.4, 1.0))));
-    gl_FragColor = vec4(col, 1.0);
+    // Values above are authored in sRGB; the composer expects linear.
+    gl_FragColor = vec4(pow(col, vec3(2.2)), 1.0);
   }
 `;
 
@@ -90,8 +104,27 @@ for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) OFFSE
 // The block that slides out on "share": front, top, right.
 const SHARED = OFFSETS.findIndex(([x, y, z]) => x === 1 && y === 1 && z === 1);
 
+// Soft radial falloff for the halo around each core.
+function makeHaloTexture() {
+  const size = 128;
+  const c = document.createElement("canvas");
+  c.width = c.height = size;
+  const ctx = c.getContext("2d");
+  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  g.addColorStop(0, "rgba(255,255,255,1)");
+  g.addColorStop(0.18, "rgba(255,255,255,0.55)");
+  g.addColorStop(0.45, "rgba(255,255,255,0.12)");
+  g.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function useBlockAssets() {
   return useMemo(() => {
+    const haloTex = makeHaloTexture();
     const len = BLOCK + BAR;
     const bars = [];
     const h = BLOCK / 2;
@@ -112,7 +145,7 @@ function useBlockAssets() {
       clearcoatRoughness: 0.05,
       envMapIntensity: 1.6,
       color: new THREE.Color(GLASS),
-      attenuationDistance: 1.05,
+      attenuationDistance: 1.7,
     };
     return {
       bars,
@@ -122,6 +155,30 @@ function useBlockAssets() {
         new THREE.BoxGeometry(BAR, BAR, len),
       ],
       core: new THREE.BoxGeometry(BLOCK - BAR * 0.6, BLOCK - BAR * 0.6, BLOCK - BAR * 0.6),
+      heart: new THREE.IcosahedronGeometry(0.15, 3),
+      hearts: CORE_HUES.map(
+        (hex) =>
+          new THREE.MeshStandardMaterial({
+            color: hex,
+            emissive: hex,
+            emissiveIntensity: 2.2,
+            roughness: 0.4,
+            toneMapped: false,
+          })
+      ),
+      // Light that escapes the glass: additive, drawn after it, never occluded.
+      halos: CORE_HUES.map(
+        (hex) =>
+          new THREE.SpriteMaterial({
+            map: haloTex,
+            color: hex,
+            blending: THREE.AdditiveBlending,
+            depthTest: false,
+            depthWrite: false,
+            transparent: true,
+            toneMapped: false,
+          })
+      ),
       glass: new THREE.MeshPhysicalMaterial({ ...glassProps, attenuationColor: new THREE.Color(SMOKE) }),
       amber: new THREE.MeshPhysicalMaterial({ ...glassProps, attenuationColor: new THREE.Color(SMOKE) }),
       steel: new THREE.MeshStandardMaterial({ color: STEEL, metalness: 1, roughness: 0.14, envMapIntensity: 1.6 }),
@@ -140,6 +197,8 @@ function BlockCube({ still }) {
   const group = useRef();
   const blocks = useRef([]);
   const shared = useRef();
+  const hearts = useRef([]);
+  const clock = useRef(0);
   const assets = useBlockAssets();
   const spin = useRef(0);
   const width = useThree((s) => s.size.width);
@@ -188,6 +247,17 @@ function BlockCube({ still }) {
 
     // The shared block warms from graphite smoke to amber as it leaves.
     assets.amber.attenuationColor.copy(TMP_SMOKE).lerp(TMP_AMBER, s.share);
+
+    // Cores breathe slowly and brighten when the blocks separate.
+    clock.current += still ? 0 : dt;
+    assets.hearts.forEach((m, i) => {
+      const breath = Math.sin(clock.current * 1.3 + i * 0.8);
+      m.emissiveIntensity = 3 + s.explode * 2 + 0.8 * breath;
+      assets.halos[i].opacity = 0.55 + s.explode * 0.35 + 0.15 * breath;
+    });
+    hearts.current.forEach((h) => {
+      if (h) h.rotation.y += still ? 0 : dt * 0.6;
+    });
   });
 
   return (
@@ -196,6 +266,8 @@ function BlockCube({ still }) {
         {OFFSETS.map((_, i) =>
           i === SHARED ? null : (
             <group key={i} ref={(el) => (blocks.current[i] = el)}>
+              <mesh geometry={assets.heart} material={assets.hearts[i]} ref={(el) => (hearts.current[i] = el)} />
+              <sprite material={assets.halos[i]} scale={0.95} renderOrder={10} />
               <mesh geometry={assets.core} material={assets.glass} />
               {assets.bars.map((bar, j) => (
                 <mesh key={j} geometry={assets.barGeoms[bar.axis]} material={assets.steel} position={bar.pos} />
@@ -205,6 +277,8 @@ function BlockCube({ still }) {
         )}
       </group>
       <group ref={shared}>
+        <mesh geometry={assets.heart} material={assets.hearts[SHARED]} ref={(el) => (hearts.current[SHARED] = el)} />
+        <sprite material={assets.halos[SHARED]} scale={0.95} renderOrder={10} />
         <mesh geometry={assets.core} material={assets.amber} />
         {assets.bars.map((bar, j) => (
           <mesh key={j} geometry={assets.barGeoms[bar.axis]} material={assets.steel} position={bar.pos} />
@@ -234,6 +308,10 @@ export default function Scene3D() {
         <BlockCube still={still} />
         <ContactShadows position={[0, -2.1, 0]} opacity={0.35} scale={10} blur={2.8} far={4} />
       </Suspense>
+      <EffectComposer disableNormalPass multisampling={4}>
+        <Bloom mipmapBlur luminanceThreshold={0.9} luminanceSmoothing={0.2} intensity={1.2} radius={0.75} />
+        <Vignette eskil={false} offset={0.25} darkness={0.55} />
+      </EffectComposer>
     </Canvas>
   );
 }
