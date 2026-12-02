@@ -3,9 +3,9 @@ export const DEFAULT_GATEWAY = "https://gateway.pinata.cloud";
 export const FALLBACK_GATEWAYS = [
   "https://gateway.pinata.cloud",
   "https://ipfs.io",
-  "https://cloudflare-ipfs.com",
   "https://dweb.link",
-  "https://nftstorage.link",
+  "https://w3s.link",
+  "https://4everland.io",
 ];
 
 const jwtKey = (account) => `pinata_jwt:${(account || "").toLowerCase()}`;
