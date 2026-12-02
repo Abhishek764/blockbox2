@@ -25,51 +25,56 @@ Phantom is used in its EVM mode against the same Ethereum-compatible contract â€
 
 ## Setup
 
-### 1. Install dependencies
+### 1. Install
 
 ```bash
-# from repo root
-npm install
-
-cd client
-npm install
+npm install            # repo root: Hardhat + contract tooling
+npm --prefix client install
 ```
 
-### 2. (Optional) Configure deploy secrets
-
-Only needed for deploying to a testnet. Local development on a Hardhat node needs nothing here.
+### 2. Local chain
 
 ```bash
-cp .env.example .env
-# fill in DEPLOYER_PRIVATE_KEY and one of SEPOLIA_RPC_URL / AMOY_RPC_URL
+npm run node           # terminal A: Hardhat node on 127.0.0.1:8545, chainId 1337
+npm run deploy:local   # terminal B: deploys Upload.sol
+npm run client:dev     # terminal C: http://localhost:3000
 ```
 
-### 3. Compile + deploy the contract
+`deploy:*` writes the ABI to `client/src/contracts/Upload.abi.json` and the address to
+`client/src/contracts/deployments.json` (keyed by chain id). Both files are committed, so a fresh
+clone builds without running Hardhat. In MetaMask add the network `http://127.0.0.1:8545`,
+chain id `1337`, and import one of the test accounts the node prints.
 
-**Local (Hardhat node):**
-```bash
-# terminal A
-npx hardhat node
-
-# terminal B
-npx hardhat run scripts/deploy.js --network localhost
-```
-
-**Sepolia:**
-```bash
-npx hardhat run scripts/deploy.js --network sepolia
-```
-
-The deploy script writes `client/src/contract-address.json`. The frontend reads it automatically. You can override with `REACT_APP_CONTRACT_ADDRESS` in `client/.env`.
-
-### 4. Run the frontend
+### 3. Tests
 
 ```bash
-cd client
-npm start
+npm test                               # contract tests (Hardhat)
+CI=true npm --prefix client test       # frontend unit tests
 ```
 
-Open http://localhost:3000.
+## Deploy
+
+### Contract (Sepolia or Polygon Amoy)
+
+```bash
+cp .env.example .env   # set DEPLOYER_PRIVATE_KEY and SEPOLIA_RPC_URL (or AMOY_RPC_URL)
+npm run deploy:sepolia # or deploy:amoy
+git add client/src/contracts && git commit -m "Deploy Upload to Sepolia"
+```
+
+Use a throwaway deployer key funded from a faucet. Never commit `.env`.
+
+### Frontend (Vercel or any static host)
+
+The client is a static Create React App build.
+
+- **Vercel:** import the repo, set **Root Directory** to `client`. `client/vercel.json` sets the
+  build, output folder, cache headers and basic security headers.
+- **Anywhere else:** `npm --prefix client run build` and serve `client/build/`.
+
+Optional environment variables (see `client/.env.example`): `REACT_APP_CONTRACT_ADDRESS` +
+`REACT_APP_CHAIN_ID` pin one deployment. Production builds hide the local 1337 deployment.
+If the wallet is on a chain with no deployment, the app offers to switch networks.
 
 ## Usage
 
@@ -95,7 +100,7 @@ Setup:
 1. Install [Kubo](https://docs.ipfs.tech/install/) or [IPFS Desktop](https://docs.ipfs.tech/install/ipfs-desktop/).
 2. Allow CORS for the React dev origin so the browser can POST to the API:
    ```bash
-   ipfs config --json API.HTTPHeaders.Access-Control-Allow-Origin '["http://localhost:3000"]'
+   ipfs config --json API.HTTPHeaders.Access-Control-Allow-Origin '["http://localhost:3000", "https://your-deployed-site.example"]'
    ipfs config --json API.HTTPHeaders.Access-Control-Allow-Methods '["POST"]'
    ipfs daemon
    ```
@@ -116,17 +121,16 @@ Display tries the user-chosen gateway first, then automatically falls back throu
 ## Project layout
 
 ```
-contracts/Upload.sol                       smart contract
-scripts/deploy.js                          deploy + write address json
-hardhat.config.js                          networks (hardhat/localhost/sepolia/amoy)
-client/src/App.js                          wallet picker, contract wiring
-client/src/wallet/connectors.js            MetaMask + Phantom detection/connect
-client/src/components/WalletConnect.js     connect UI
-client/src/components/Settings.js          per-user Pinata JWT + gateway
-client/src/components/FileUpload.js        Pinata upload + on-chain add
-client/src/components/Display.js           read CIDs, render gateway URLs
-client/src/components/Modal.js             allow / revoke share
-client/src/pinata.js                       JWT/gateway storage + CID helpers
+contracts/Upload.sol              smart contract (per-owner CID lists + allowlist)
+test/Upload.test.js               contract tests
+scripts/deploy.js                 deploy, then write ABI + deployments.json for the client
+client/src/App.js                 wallet session, contract resolution per chain
+client/src/components/Landing.js  scroll-driven landing (GSAP ScrollTrigger + Lenis)
+client/src/three/Scene3D.js       react-three-fiber scene: 8 glass blocks, graphite flow shader
+client/src/components/            upload, gallery, share and settings dialogs, network guard
+client/src/contracts/             committed ABI + deployments by chain id
+client/src/tokens.css, base.css   design tokens (Console theme) and base rules
+client/public/hdri/               studio HDRI from Poly Haven (CC0), see CREDITS.md
 ```
 
 ## License

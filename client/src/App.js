@@ -1,86 +1,65 @@
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { ethers } from "ethers";
-import Upload from "./artifacts/contracts/Upload.sol/Upload.json";
+import Navbar from "./components/Navbar";
+import Landing from "./components/Landing";
 import FileUpload from "./components/FileUpload";
 import Display from "./components/Display";
 import Modal from "./components/Modal";
 import Settings from "./components/Settings";
-import WalletConnect from "./components/WalletConnect";
+import NetworkGuard from "./components/NetworkGuard";
 import { connectByKind } from "./wallet/connectors";
+import { getDeployment, UPLOAD_ABI } from "./contracts";
+import { chainLabel, getChain } from "./config/chains";
+import { useSmoothScroll } from "./motion/useSmoothScroll";
 import "./App.css";
+
+const Scene3D = lazy(() => import("./three/Scene3D"));
 
 const STORAGE_KIND_KEY = "wallet_kind";
 
-function getContractAddress() {
-  const fromEnv = process.env.REACT_APP_CONTRACT_ADDRESS;
-  if (fromEnv && fromEnv.trim()) return fromEnv.trim();
+function hasWebGL() {
   try {
-    // eslint-disable-next-line global-require
-    const fromFile = require("./contract-address.json");
-    return fromFile.address;
+    const c = document.createElement("canvas");
+    return !!(window.WebGLRenderingContext && (c.getContext("webgl2") || c.getContext("webgl")));
   } catch (e) {
-    return "";
+    return false;
   }
 }
 
+const IDLE = { contract: null, status: "idle", error: "", address: "" };
+
 function App() {
-  const [account, setAccount] = useState("");
-  const [walletKind, setWalletKind] = useState("");
-  const [contract, setContract] = useState(null);
-  const [provider, setProvider] = useState(null);
-  const [injected, setInjected] = useState(null);
+  const [session, setSession] = useState(null);
+  const [chainId, setChainId] = useState(null);
+  const [chain, setChainState] = useState(IDLE);
   const [modalOpen, setModalOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [configError, setConfigError] = useState("");
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [webgl] = useState(() => hasWebGL());
 
-  const contractAddress = getContractAddress();
-
-  const buildContract = useCallback(
-    (signer) => {
-      if (!contractAddress) {
-        setConfigError(
-          "Contract address not configured. Set REACT_APP_CONTRACT_ADDRESS or deploy the contract."
-        );
-        return null;
-      }
-      return new ethers.Contract(contractAddress, Upload.abi, signer);
-    },
-    [contractAddress]
-  );
-
-  const connect = useCallback(
-    async (kind) => {
-      const session = await connectByKind(kind);
-      setAccount(session.address);
-      setWalletKind(session.kind);
-      setProvider(session.provider);
-      setInjected(session.injected);
-      const c = buildContract(session.signer);
-      setContract(c);
-      localStorage.setItem(STORAGE_KIND_KEY, session.kind);
-    },
-    [buildContract]
-  );
+  const connect = useCallback(async (kind) => {
+    const s = await connectByKind(kind);
+    const net = await s.provider.getNetwork();
+    setSession(s);
+    setChainId(net.chainId);
+    localStorage.setItem(STORAGE_KIND_KEY, s.kind);
+  }, []);
 
   const disconnect = useCallback(() => {
-    setAccount("");
-    setWalletKind("");
-    setContract(null);
-    setProvider(null);
-    setInjected(null);
+    setSession(null);
+    setChainId(null);
     localStorage.removeItem(STORAGE_KIND_KEY);
   }, []);
 
+  // Reconnect silently if the user connected before.
   useEffect(() => {
     const saved = localStorage.getItem(STORAGE_KIND_KEY);
-    if (saved) {
-      connect(saved).catch(() => {
-        localStorage.removeItem(STORAGE_KIND_KEY);
-      });
-    }
+    if (saved) connect(saved).catch(() => localStorage.removeItem(STORAGE_KIND_KEY));
   }, [connect]);
 
+  // Wallet events: simplest correct behaviour is a reload.
   useEffect(() => {
+    const injected = session?.injected;
     if (!injected) return undefined;
     const reload = () => window.location.reload();
     injected.on?.("chainChanged", reload);
@@ -89,55 +68,132 @@ function App() {
       injected.removeListener?.("chainChanged", reload);
       injected.removeListener?.("accountsChanged", reload);
     };
-  }, [injected]);
+  }, [session]);
+
+  // Resolve the contract for the current chain and check it really exists.
+  useEffect(() => {
+    if (!session || chainId == null) {
+      setChainState(IDLE);
+      return undefined;
+    }
+    const dep = getDeployment(chainId);
+    if (!dep) {
+      setChainState({ ...IDLE, status: "wrong-network" });
+      return undefined;
+    }
+    let cancelled = false;
+    setChainState({ ...IDLE, status: "checking" });
+    session.provider
+      .getCode(dep.address)
+      .then((code) => {
+        if (cancelled) return;
+        if (!code || code === "0x") {
+          setChainState({
+            ...IDLE,
+            status: "missing",
+            error: `No Blockbox contract at ${dep.address} on ${chainLabel(chainId)}. Redeploy it.`,
+          });
+          return;
+        }
+        setChainState({
+          contract: new ethers.Contract(dep.address, UPLOAD_ABI, session.signer),
+          status: "ready",
+          error: "",
+          address: dep.address,
+        });
+      })
+      .catch((e) => {
+        if (!cancelled) setChainState({ ...IDLE, status: "missing", error: e.message || String(e) });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [session, chainId]);
+
+  const account = session?.address || "";
+  useSmoothScroll(!account);
+  const ready = chain.status === "ready";
+  const explorer = getChain(chainId)?.explorer;
 
   return (
     <>
-      <div className="App">
-        <div className="bg"></div>
-        <div className="bg bg2"></div>
-        <div className="bg bg3"></div>
+      {!account && (
+        <div className="scene-layer" aria-hidden="true">
+          {webgl && (
+            <Suspense fallback={null}>
+              <Scene3D />
+            </Suspense>
+          )}
+        </div>
+      )}
 
-        <h1 style={{ color: "white" }}>Blockbox</h1>
+      <div className="frame">
+        <Navbar
+          account={account}
+          walletKind={session?.kind}
+          chainId={chainId}
+          contractReady={ready}
+          onShare={() => setModalOpen(true)}
+          onSettings={() => setSettingsOpen(true)}
+          onDisconnect={disconnect}
+        />
 
-        {!account ? (
-          <WalletConnect onConnect={connect} address="" walletKind="" />
-        ) : (
-          <>
-            <WalletConnect
-              address={account}
-              walletKind={walletKind}
-              onDisconnect={disconnect}
-            />
-            {configError && <p className="config-error">{configError}</p>}
-            <div className="top-actions">
-              <button className="share" onClick={() => setModalOpen(true)}>
-                Share
-              </button>
-              <button className="share settings" onClick={() => setSettingsOpen(true)}>
-                Settings
-              </button>
-            </div>
-            <FileUpload
-              account={account}
-              provider={provider}
-              contract={contract}
-              onNeedsSettings={() => setSettingsOpen(true)}
-            />
-            <Display contract={contract} account={account} />
-          </>
-        )}
+        <main className="main">
+          {!account ? (
+            <Landing onConnect={connect} />
+          ) : (
+            <section className="vault">
+              <header className="vault-head">
+                <div>
+                  <h1>Your vault</h1>
+                  <p className="muted">Images pinned to IPFS, indexed on {chainLabel(chainId)}.</p>
+                </div>
+                {ready && (
+                  <dl className="vault-meta">
+                    <dt>Contract</dt>
+                    <dd>
+                      {explorer ? (
+                        <a className="measured instrument" href={`${explorer}/address/${chain.address}`} target="_blank" rel="noreferrer">
+                          {chain.address.slice(0, 10)}…{chain.address.slice(-6)}
+                        </a>
+                      ) : (
+                        <span className="measured instrument">
+                          {chain.address.slice(0, 10)}…{chain.address.slice(-6)}
+                        </span>
+                      )}
+                    </dd>
+                  </dl>
+                )}
+                <button type="button" className="btn show-sm" onClick={() => setModalOpen(true)} disabled={!ready}>
+                  Share
+                </button>
+              </header>
 
-        {modalOpen && (
-          <Modal setModalOpen={setModalOpen} contract={contract} />
-        )}
-        {settingsOpen && (
-          <Settings
-            account={account}
-            setSettingsOpen={setSettingsOpen}
-          />
-        )}
+              {!ready && (
+                <NetworkGuard status={chain.status} chainId={chainId} error={chain.error} injected={session.injected} />
+              )}
+
+              <div className="panels vault-grid">
+                <FileUpload
+                  account={account}
+                  contract={chain.contract}
+                  onNeedsSettings={() => setSettingsOpen(true)}
+                  onUploaded={() => setRefreshKey((k) => k + 1)}
+                />
+                <Display contract={chain.contract} account={account} refreshKey={refreshKey} />
+              </div>
+            </section>
+          )}
+        </main>
+
+        <footer className="footer">
+          <span>Blockbox is open source under GPL-3.0.</span>
+          <span>No servers, no tracking. Keys stay in your browser.</span>
+        </footer>
       </div>
+
+      {modalOpen && ready && <Modal setModalOpen={setModalOpen} contract={chain.contract} />}
+      {settingsOpen && account && <Settings account={account} setSettingsOpen={setSettingsOpen} />}
     </>
   );
 }

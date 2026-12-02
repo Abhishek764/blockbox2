@@ -1,0 +1,239 @@
+import { Suspense, useMemo, useRef } from "react";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { ContactShadows, Environment } from "@react-three/drei";
+import * as THREE from "three";
+import { prefersReducedMotion, sceneState } from "../motion/sceneState";
+
+// Studio HDRI from Poly Haven (CC0), served locally. See public/hdri/CREDITS.md.
+const HDRI_URL = `${process.env.PUBLIC_URL}/hdri/studio_small_09_1k.hdr`;
+
+// three.js needs concrete colours; these mirror the Console tokens.
+const GLASS = "#e8ecf1";
+const SMOKE = "#56606b"; // graphite smoke inside the glass
+const AMBER = "#f0b54a"; // --color-accent: a person (the shared block)
+const STEEL = "#cfd4db";
+
+const BLOCK = 1; // each of the 8 blocks
+const GAP = 0.035;
+const BAR = 0.055; // steel edge thickness
+
+/* ------------------------------------------------------------------ */
+/* Background: slow graphite flow, like light moving through smoked glass */
+
+const FLOW_VERT = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const FLOW_FRAG = /* glsl */ `
+  uniform float uTime;
+  uniform float uScroll;
+  varying vec2 vUv;
+
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float noise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+               mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+  }
+  float fbm(vec2 p) {
+    float v = 0.0, a = 0.5;
+    for (int i = 0; i < 5; i++) { v += a * noise(p); p *= 2.03; a *= 0.5; }
+    return v;
+  }
+
+  void main() {
+    vec2 p = vUv * vec2(3.4, 1.9);
+    float t = uTime * 0.035;
+    vec2 warp = vec2(fbm(p * 1.2 + t), fbm(p * 1.2 - t + 4.0));
+    float n = fbm(p + warp * 0.9 + vec2(t, -t * 0.5) + vec2(0.0, uScroll * 0.8));
+
+    vec3 base = vec3(0.045, 0.051, 0.062);
+    vec3 lift = vec3(0.115, 0.128, 0.148);
+    vec3 col = mix(base, lift, smoothstep(0.38, 0.9, n) * 0.6);
+
+    // Two faint light sources: cool (an instrument) high right, amber (a person) low left.
+    col += vec3(0.018, 0.032, 0.055) * smoothstep(1.1, 0.0, length(vUv - vec2(0.82, 0.78)));
+    col += vec3(0.045, 0.03, 0.0) * smoothstep(0.9, 0.0, length(vUv - vec2(0.12, 0.12))) * 0.7;
+
+    // Vignette keeps the edges under the UI quiet.
+    col *= mix(0.72, 1.0, smoothstep(1.05, 0.25, length((vUv - 0.5) * vec2(1.4, 1.0))));
+    gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
+function Flow({ still }) {
+  const uniforms = useMemo(() => ({ uTime: { value: 12 }, uScroll: { value: 0 } }), []);
+  useFrame((_, dt) => {
+    if (!still) uniforms.uTime.value += dt;
+    const max = document.documentElement.scrollHeight - window.innerHeight;
+    const target = max > 0 ? window.scrollY / max : 0;
+    uniforms.uScroll.value += (target - uniforms.uScroll.value) * 0.06;
+  });
+  return (
+    <mesh position={[0, 0, -7]} renderOrder={-1}>
+      <planeGeometry args={[48, 27]} />
+      <shaderMaterial uniforms={uniforms} vertexShader={FLOW_VERT} fragmentShader={FLOW_FRAG} depthWrite={false} />
+    </mesh>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* The cube: eight smoked-glass blocks, each in a polished steel frame */
+
+const OFFSETS = [];
+for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) OFFSETS.push([x, y, z]);
+// The block that slides out on "share": front, top, right.
+const SHARED = OFFSETS.findIndex(([x, y, z]) => x === 1 && y === 1 && z === 1);
+
+function useBlockAssets() {
+  return useMemo(() => {
+    const len = BLOCK + BAR;
+    const bars = [];
+    const h = BLOCK / 2;
+    for (const a of [-h, h]) {
+      for (const b of [-h, h]) {
+        bars.push({ axis: 0, pos: [0, a, b] });
+        bars.push({ axis: 1, pos: [a, 0, b] });
+        bars.push({ axis: 2, pos: [a, b, 0] });
+      }
+    }
+    const glassProps = {
+      transmission: 1,
+      thickness: 1.5,
+      roughness: 0.1,
+      ior: 1.5,
+      specularIntensity: 1,
+      clearcoat: 1,
+      clearcoatRoughness: 0.05,
+      envMapIntensity: 1.6,
+      color: new THREE.Color(GLASS),
+      attenuationDistance: 1.05,
+    };
+    return {
+      bars,
+      barGeoms: [
+        new THREE.BoxGeometry(len, BAR, BAR),
+        new THREE.BoxGeometry(BAR, len, BAR),
+        new THREE.BoxGeometry(BAR, BAR, len),
+      ],
+      core: new THREE.BoxGeometry(BLOCK - BAR * 0.6, BLOCK - BAR * 0.6, BLOCK - BAR * 0.6),
+      glass: new THREE.MeshPhysicalMaterial({ ...glassProps, attenuationColor: new THREE.Color(SMOKE) }),
+      amber: new THREE.MeshPhysicalMaterial({ ...glassProps, attenuationColor: new THREE.Color(SMOKE) }),
+      steel: new THREE.MeshStandardMaterial({ color: STEEL, metalness: 1, roughness: 0.14, envMapIntensity: 1.6 }),
+    };
+  }, []);
+}
+
+const TMP_SMOKE = new THREE.Color(SMOKE);
+const TMP_AMBER = new THREE.Color(AMBER);
+const V_LOCAL = new THREE.Vector3();
+const V_TARGET = new THREE.Vector3();
+const Q_SPIN = new THREE.Quaternion();
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+
+function BlockCube({ still }) {
+  const group = useRef();
+  const blocks = useRef([]);
+  const shared = useRef();
+  const assets = useBlockAssets();
+  const spin = useRef(0);
+  const width = useThree((s) => s.size.width);
+  const narrow = width < 900;
+
+  useFrame((_, dt) => {
+    const g = group.current;
+    if (!g) return;
+    const s = sceneState;
+    const k = 1 - Math.exp(-dt * 6); // frame-rate independent smoothing
+
+    if (!still) spin.current += dt * 0.14;
+
+    const tx = narrow ? 0 : s.x;
+    const ty = narrow ? s.y + 1.35 : s.y;
+    const ts = narrow ? s.scale * 0.62 : s.scale;
+    g.position.x += (tx - g.position.x) * k;
+    g.position.y += (ty - g.position.y) * k;
+    const sc = g.scale.x + (ts - g.scale.x) * k;
+    g.scale.setScalar(sc);
+    g.rotation.y += (spin.current + s.turn + 0.62 - g.rotation.y) * k;
+    g.rotation.x += (0.42 + s.explode * 0.12 - g.rotation.x) * k;
+
+    // Spread the blocks apart along their own diagonal, with a little twist.
+    const spread = (BLOCK + GAP) / 2 + s.explode * 0.4;
+    blocks.current.forEach((b, i) => {
+      if (!b) return;
+      const [ox, oy, oz] = OFFSETS[i];
+      b.position.set(ox * spread, oy * spread, oz * spread);
+      const twist = s.explode * 0.3 * (i % 2 ? 1 : -1);
+      b.rotation.set(twist * oy, twist * ox, twist * oz);
+    });
+
+    // The shared block lives outside the spinning group so it can leave in
+    // world space: always out to the right, towards "another wallet".
+    const sb = shared.current;
+    if (sb) {
+      g.updateMatrixWorld();
+      const [ox, oy, oz] = OFFSETS[SHARED];
+      V_LOCAL.set(ox * spread, oy * spread, oz * spread).applyMatrix4(g.matrixWorld);
+      V_TARGET.set(g.position.x + 1.45 * sc, g.position.y + 0.75 * sc, g.position.z + 1.1);
+      sb.position.copy(V_LOCAL).lerp(V_TARGET, s.share);
+      sb.quaternion.copy(g.quaternion).multiply(Q_SPIN.setFromAxisAngle(Y_AXIS, s.share * Math.PI * 0.75));
+      sb.scale.setScalar(sc);
+    }
+
+    // The shared block warms from graphite smoke to amber as it leaves.
+    assets.amber.attenuationColor.copy(TMP_SMOKE).lerp(TMP_AMBER, s.share);
+  });
+
+  return (
+    <>
+      <group ref={group} rotation={[0.42, 0.62, 0]}>
+        {OFFSETS.map((_, i) =>
+          i === SHARED ? null : (
+            <group key={i} ref={(el) => (blocks.current[i] = el)}>
+              <mesh geometry={assets.core} material={assets.glass} />
+              {assets.bars.map((bar, j) => (
+                <mesh key={j} geometry={assets.barGeoms[bar.axis]} material={assets.steel} position={bar.pos} />
+              ))}
+            </group>
+          )
+        )}
+      </group>
+      <group ref={shared}>
+        <mesh geometry={assets.core} material={assets.amber} />
+        {assets.bars.map((bar, j) => (
+          <mesh key={j} geometry={assets.barGeoms[bar.axis]} material={assets.steel} position={bar.pos} />
+        ))}
+      </group>
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+
+export default function Scene3D() {
+  const still = useMemo(prefersReducedMotion, []);
+
+  return (
+    <Canvas
+      className="scene-canvas"
+      dpr={[1, 1.75]}
+      camera={{ position: [0, 0.2, 7.2], fov: 36, near: 0.1, far: 40 }}
+      gl={{ antialias: true, powerPreference: "high-performance" }}
+    >
+      <color attach="background" args={["#0d0f12"]} />
+      <directionalLight position={[3, 5, 4]} intensity={1.1} />
+      <Flow still={still} />
+      <Suspense fallback={null}>
+        <Environment files={HDRI_URL} environmentIntensity={1} />
+        <BlockCube still={still} />
+        <ContactShadows position={[0, -2.1, 0]} opacity={0.35} scale={10} blur={2.8} far={4} />
+      </Suspense>
+    </Canvas>
+  );
+}

@@ -11,7 +11,8 @@ import {
   setLocalNodeUrl,
   setPinataJwt,
 } from "../pinata";
-import "./Settings.css";
+import { shortAddress } from "../wallet/connectors";
+import Dialog from "./Dialog";
 
 const Settings = ({ account, setSettingsOpen }) => {
   const [jwt, setJwt] = useState("");
@@ -19,7 +20,7 @@ const Settings = ({ account, setSettingsOpen }) => {
   const [localMode, setLocalModeState] = useState(false);
   const [localUrl, setLocalUrlState] = useState(DEFAULT_LOCAL_NODE);
   const [testing, setTesting] = useState(false);
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState({ kind: "", text: "" });
 
   useEffect(() => {
     setJwt(getPinataJwt(account));
@@ -33,20 +34,19 @@ const Settings = ({ account, setSettingsOpen }) => {
     setGateway(account, gateway.trim());
     setLocalMode(account, localMode);
     setLocalNodeUrl(account, localUrl.trim());
-    setStatus("Saved.");
+    setStatus({ kind: "ok", text: "Saved to this browser." });
   };
 
   const testJwt = async () => {
     setTesting(true);
-    setStatus("");
+    setStatus({ kind: "", text: "" });
     try {
       const res = await fetch("https://api.pinata.cloud/data/testAuthentication", {
         headers: { Authorization: `Bearer ${jwt.trim()}` },
       });
-      if (res.ok) setStatus("Pinata JWT works.");
-      else setStatus(`Pinata auth failed: ${res.status}`);
+      setStatus(res.ok ? { kind: "ok", text: "Pinata JWT works." } : { kind: "error", text: `Pinata auth failed (${res.status}).` });
     } catch (e) {
-      setStatus(`Network error: ${e.message}`);
+      setStatus({ kind: "error", text: `Network error: ${e.message}` });
     } finally {
       setTesting(false);
     }
@@ -54,18 +54,17 @@ const Settings = ({ account, setSettingsOpen }) => {
 
   const testLocal = async () => {
     setTesting(true);
-    setStatus("");
+    setStatus({ kind: "", text: "" });
     try {
-      const url = `${localUrl.replace(/\/$/, "")}/api/v0/version`;
-      const res = await fetch(url, { method: "POST" });
+      const res = await fetch(`${localUrl.replace(/\/$/, "")}/api/v0/version`, { method: "POST" });
       if (res.ok) {
         const j = await res.json();
-        setStatus(`Local node OK. Kubo ${j.Version || "?"}`);
+        setStatus({ kind: "ok", text: `Local node OK, Kubo ${j.Version || "?"}` });
       } else {
-        setStatus(`Local node ${res.status}. Check CORS config.`);
+        setStatus({ kind: "error", text: `Local node returned ${res.status}. Check CORS config.` });
       }
     } catch (e) {
-      setStatus(`Cannot reach local node: ${e.message}. CORS or node down.`);
+      setStatus({ kind: "error", text: `Can't reach local node (${e.message}). Is it running with CORS allowed for ${window.location.origin}?` });
     } finally {
       setTesting(false);
     }
@@ -74,91 +73,80 @@ const Settings = ({ account, setSettingsOpen }) => {
   const clearJwt = () => {
     setJwt("");
     setPinataJwt(account, "");
-    setStatus("Pinata JWT cleared.");
+    setStatus({ kind: "ok", text: "Pinata JWT cleared." });
   };
 
   return (
-    <div className="settings-bg">
-      <div className="settings-box">
-        <h2>IPFS settings</h2>
-        <p className="settings-note">
-          All settings stored in this browser only ({account ? account.slice(0, 6) + "..." + account.slice(-4) : "no account"}).
-        </p>
-
-        <div className="settings-section">
-          <label className="settings-toggle">
-            <input
-              type="checkbox"
-              checked={localMode}
-              onChange={(e) => setLocalModeState(e.target.checked)}
-            />
-            Use local IPFS node (skip Pinata)
-          </label>
-          <p className="settings-hint">
-            Requires Kubo / IPFS Desktop running with CORS allowed for this origin. See README.
-          </p>
-        </div>
-
-        {localMode ? (
-          <>
-            <label>Local node API URL</label>
-            <input
-              type="text"
-              value={localUrl}
-              onChange={(e) => setLocalUrlState(e.target.value)}
-              placeholder={DEFAULT_LOCAL_NODE}
-            />
-          </>
-        ) : (
-          <>
-            <label>Pinata JWT</label>
-            <p className="settings-hint">
-              Get one at{" "}
-              <a href="https://app.pinata.cloud/developers/api-keys" target="_blank" rel="noreferrer">
-                app.pinata.cloud → API Keys
-              </a>{" "}
-              (scope: pinFileToIPFS).
-            </p>
-            <textarea
-              rows={4}
-              value={jwt}
-              onChange={(e) => setJwt(e.target.value)}
-              placeholder="eyJhbGciOi..."
-            />
-          </>
-        )}
-
-        <label>Read gateway URL</label>
-        <p className="settings-hint">
-          Used as the preferred gateway. Display auto-falls-back to ipfs.io, cloudflare, dweb.link if this one fails.
-        </p>
-        <input
-          type="text"
-          value={gateway}
-          onChange={(e) => setGw(e.target.value)}
-          placeholder={DEFAULT_GATEWAY}
-        />
-
-        {status && <p className="settings-status">{status}</p>}
-
-        <div className="settings-actions">
+    <Dialog
+      title="IPFS settings"
+      subtitle={`Stored only in this browser, for ${shortAddress(account) || "no account"}.`}
+      onClose={() => setSettingsOpen(false)}
+      footer={
+        <>
           {localMode ? (
-            <button onClick={testLocal} disabled={testing}>
-              {testing ? "Testing..." : "Test node"}
+            <button type="button" className="btn" onClick={testLocal} disabled={testing}>
+              {testing ? "Testing…" : "Test node"}
             </button>
           ) : (
             <>
-              <button onClick={testJwt} disabled={!jwt || testing}>
-                {testing ? "Testing..." : "Test JWT"}
+              <button type="button" className="btn" onClick={testJwt} disabled={!jwt || testing}>
+                {testing ? "Testing…" : "Test JWT"}
               </button>
-              <button onClick={clearJwt}>Clear JWT</button>
+              <button type="button" className="btn btn--danger" onClick={clearJwt} disabled={!jwt}>
+                Clear
+              </button>
             </>
           )}
-          <button className="primary" onClick={save}>Save</button>
-          <button onClick={() => setSettingsOpen(false)}>Close</button>
-        </div>
+          <span className="spacer" />
+          <button type="button" className="btn btn--primary" onClick={save}>
+            Save
+          </button>
+        </>
+      }
+    >
+      <div className="segmented" role="radiogroup" aria-label="Upload target">
+        <button type="button" role="radio" aria-checked={!localMode} className={!localMode ? "on" : ""} onClick={() => setLocalModeState(false)}>
+          Pinata
+        </button>
+        <button type="button" role="radio" aria-checked={localMode} className={localMode ? "on" : ""} onClick={() => setLocalModeState(true)}>
+          Local IPFS node
+        </button>
       </div>
-    </div>
+
+      {localMode ? (
+        <div className="field">
+          <label htmlFor="local-url">Kubo API URL</label>
+          <input id="local-url" className="input input--measured" name="kubo-url" autoComplete="url" value={localUrl} onChange={(e) => setLocalUrlState(e.target.value)} placeholder={DEFAULT_LOCAL_NODE} />
+          <p className="hint">
+            Run Kubo or IPFS Desktop with CORS allowed for <span className="measured">{window.location.origin}</span>. See the README.
+          </p>
+        </div>
+      ) : (
+        <div className="field">
+          <label htmlFor="jwt">Pinata JWT</label>
+          <textarea id="jwt" name="pinata-jwt" autoComplete="off" className="input input--measured" rows={4} value={jwt} onChange={(e) => setJwt(e.target.value)} placeholder="eyJhbGciOi…" spellCheck={false} />
+          <p className="hint">
+            Create one at{" "}
+            <a href="https://app.pinata.cloud/developers/api-keys" target="_blank" rel="noreferrer">
+              app.pinata.cloud → API Keys
+            </a>{" "}
+            with only the <span className="measured">pinFileToIPFS</span> scope.
+          </p>
+        </div>
+      )}
+
+      <div className="field">
+        <label htmlFor="gateway">Preferred read gateway</label>
+        <input id="gateway" className="input input--measured" name="gateway" autoComplete="url" value={gateway} onChange={(e) => setGw(e.target.value)} placeholder={DEFAULT_GATEWAY} />
+        <p className="hint">Falls back to ipfs.io, dweb.link and others if this one fails.</p>
+      </div>
+
+      {status.text && (
+        <p className={`note note--${status.kind || "plain"}`} role="status">
+          {status.text}
+        </p>
+      )}
+    </Dialog>
   );
 };
 

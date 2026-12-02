@@ -1,24 +1,26 @@
 import { useCallback, useEffect, useState } from "react";
-import "./Modal.css";
+import { ethers } from "ethers";
+import { shortAddress } from "../wallet/connectors";
+import Dialog from "./Dialog";
+
+const errText = (e) =>
+  e?.code === 4001 || e?.code === "ACTION_REJECTED"
+    ? "Rejected in wallet."
+    : e?.reason || e?.data?.message || e?.message || String(e);
 
 const Modal = ({ setModalOpen, contract }) => {
   const [accessList, setAccessList] = useState([]);
   const [address, setAddress] = useState("");
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState({ kind: "", text: "" });
 
   const loadAccess = useCallback(async () => {
     if (!contract) return;
     try {
       const list = await contract.shareAccess();
-      setAccessList(
-        list.map((entry) => ({
-          user: entry.user,
-          access: entry.access,
-        }))
-      );
+      setAccessList(list.map((entry) => ({ user: entry.user, access: entry.access })));
     } catch (e) {
-      setStatus(`Failed to load access list: ${e.message || e}`);
+      setStatus({ kind: "error", text: `Couldn't load access list: ${errText(e)}` });
     }
   }, [contract]);
 
@@ -26,22 +28,24 @@ const Modal = ({ setModalOpen, contract }) => {
     loadAccess();
   }, [loadAccess]);
 
-  const share = async () => {
+  const share = async (e) => {
+    e.preventDefault();
     const target = address.trim();
-    if (!target) {
-      setStatus("Enter an address.");
+    if (!ethers.utils.isAddress(target)) {
+      setStatus({ kind: "error", text: "Enter a valid 0x address." });
       return;
     }
     setBusy(true);
-    setStatus("Submitting allow transaction...");
+    setStatus({ kind: "", text: "Confirm in your wallet…" });
     try {
       const tx = await contract.allow(target);
+      setStatus({ kind: "", text: "Waiting for confirmation…" });
       await tx.wait();
-      setStatus(`Granted access to ${target.slice(0, 6)}...${target.slice(-4)}`);
+      setStatus({ kind: "ok", text: `Access granted to ${shortAddress(target)}.` });
       setAddress("");
       await loadAccess();
-    } catch (e) {
-      setStatus(`Allow failed: ${e?.reason || e?.message || e}`);
+    } catch (err) {
+      setStatus({ kind: "error", text: `Share failed: ${errText(err)}` });
     } finally {
       setBusy(false);
     }
@@ -49,76 +53,77 @@ const Modal = ({ setModalOpen, contract }) => {
 
   const revoke = async (user) => {
     setBusy(true);
-    setStatus(`Revoking ${user.slice(0, 6)}...${user.slice(-4)}`);
+    setStatus({ kind: "", text: `Revoking ${shortAddress(user)}…` });
     try {
       const tx = await contract.disallow(user);
       await tx.wait();
-      setStatus(`Revoked ${user.slice(0, 6)}...${user.slice(-4)}`);
+      setStatus({ kind: "ok", text: `Revoked ${shortAddress(user)}.` });
       await loadAccess();
-    } catch (e) {
-      setStatus(`Revoke failed: ${e?.reason || e?.message || e}`);
+    } catch (err) {
+      setStatus({ kind: "error", text: `Revoke failed: ${errText(err)}` });
     } finally {
       setBusy(false);
     }
   };
 
+  const active = accessList.filter((a) => a.access);
+  const revoked = accessList.filter((a) => !a.access);
+
   return (
-    <div className="modalBackground">
-      <div className="modalContainer">
-        <div className="title">Share with</div>
-        <div className="body">
-          <input
-            type="text"
-            className="share-address"
-            placeholder="Enter Address"
-            value={address}
-            onChange={(e) => setAddress(e.target.value)}
-            disabled={busy}
-          />
-        </div>
+    <Dialog
+      title="Share access"
+      subtitle="Anyone you add can read your list of CIDs. Files on IPFS are public by CID."
+      onClose={() => setModalOpen(false)}
+      busy={busy}
+    >
+      <form className="lookup" onSubmit={share}>
+        <input
+          type="text"
+          className="input input--measured"
+          name="grantee"
+          autoComplete="off"
+          placeholder="0x… address to share with"
+          value={address}
+          onChange={(e) => setAddress(e.target.value)}
+          disabled={busy}
+          aria-label="Address to share with"
+          spellCheck={false}
+          autoFocus
+        />
+        <button className="btn btn--primary" type="submit" disabled={busy}>
+          {busy ? "Sharing…" : "Share"}
+        </button>
+      </form>
 
-        <div className="access-list">
-          <div className="access-header">People with access</div>
-          {accessList.length === 0 && (
-            <div className="access-empty">No one yet.</div>
-          )}
-          {accessList.map((a, i) => (
-            <div key={`${a.user}-${i}`} className="access-row">
-              <span className="access-user" title={a.user}>
-                {a.user.slice(0, 6)}...{a.user.slice(-4)}
-              </span>
-              <span className={`access-flag ${a.access ? "on" : "off"}`}>
-                {a.access ? "granted" : "revoked"}
-              </span>
-              {a.access && (
-                <button
-                  className="access-revoke"
-                  onClick={() => revoke(a.user)}
-                  disabled={busy}
-                >
-                  Revoke
-                </button>
-              )}
-            </div>
-          ))}
-        </div>
+      {status.text && (
+        <p className={`note note--${status.kind || "plain"}`} role="status">
+          {status.text}
+        </p>
+      )}
 
-        {status && <div className="modal-status">{status}</div>}
-
-        <div className="footer">
-          <button
-            onClick={() => setModalOpen(false)}
-            id="cancelBtn"
-            disabled={busy}
-          >
-            Close
-          </button>
-          <button onClick={share} disabled={busy}>
-            {busy ? "..." : "Share"}
-          </button>
+      <div className="access-list">
+        <div className="access-head">
+          <h3>People with access</h3>
+          <span className="chip num">{active.length}</span>
         </div>
+        {accessList.length === 0 && <p className="muted access-empty">You haven't shared with anyone yet.</p>}
+        {[...active, ...revoked].map((a) => (
+          <div key={a.user} className="access-row">
+            <span className="measured person truncate" title={a.user}>
+              {shortAddress(a.user)}
+            </span>
+            <span className={`chip ${a.access ? "chip--ok" : ""}`}>{a.access ? "Granted" : "Revoked"}</span>
+            {a.access ? (
+              <button type="button" className="btn btn--sm btn--danger" onClick={() => revoke(a.user)} disabled={busy}>
+                Revoke
+              </button>
+            ) : (
+              <span />
+            )}
+          </div>
+        ))}
       </div>
-    </div>
+    </Dialog>
   );
 };
 
