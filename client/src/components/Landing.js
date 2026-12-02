@@ -9,6 +9,7 @@ import { Hammer, HardDrive, ImageUp, KeyRound } from "lucide-react";
 import { CHAINS, chainLabel, getChain } from "../config/chains";
 import { getDeployment, preferredChainId } from "../contracts";
 import { prefersReducedMotion, SCENE_REST, sceneState } from "../motion/sceneState";
+import { whenLoaded } from "../motion/loadState";
 import Scramble from "../motion/Scramble";
 import WalletConnect from "./WalletConnect";
 
@@ -136,9 +137,14 @@ const Landing = ({ onConnect }) => {
       Object.assign(sceneState, BEATS.hero);
       if (reduced) return;
 
-      // Intro: the eight blocks fly together while the copy settles.
-      gsap.fromTo(sceneState, { explode: 1.6, scale: 0.7 }, { explode: 0, scale: 1, duration: 2.4, ease: "expo.out" });
-      gsap.from(".hero-copy > *", { y: 24, autoAlpha: 0, duration: 1, stagger: 0.08, ease: "power3.out", delay: 0.2 });
+      // Intro, once the preloader lifts: the eight blocks fly together while
+      // the copy settles. Held apart until then so it plays in view.
+      Object.assign(sceneState, { explode: 1.6, scale: 0.7 });
+      const intro = gsap.timeline({ paused: true });
+      intro
+        .to(sceneState, { explode: 0, scale: 1, duration: 2.4, ease: "expo.out" }, 0)
+        .from(".hero-copy > *", { y: 32, autoAlpha: 0, duration: 1.1, stagger: 0.09, ease: "power3.out" }, 0.15);
+      const offLoaded = whenLoaded(() => intro.play());
 
       const scrub = (trigger, start, end, from, to) =>
         gsap.fromTo(sceneState, { ...from }, {
@@ -184,6 +190,8 @@ const Landing = ({ onConnect }) => {
           scrollTrigger: { trigger: el, start: "top 85%" },
         });
       });
+
+      return () => offLoaded();
     },
     { scope: root, dependencies: [reduced] }
   );

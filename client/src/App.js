@@ -7,6 +7,7 @@ import Display from "./components/Display";
 import Modal from "./components/Modal";
 import Settings from "./components/Settings";
 import NetworkGuard from "./components/NetworkGuard";
+import Preloader from "./components/Preloader";
 import { connectByKind } from "./wallet/connectors";
 import { getDeployment, UPLOAD_ABI } from "./contracts";
 import { chainLabel, getChain } from "./config/chains";
@@ -117,6 +118,7 @@ function App() {
 
   return (
     <>
+      <Preloader ready={webgl && !account ? undefined : false} />
       {!account && (
         <div className="scene-layer" aria-hidden="true">
           {webgl && (

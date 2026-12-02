@@ -1,9 +1,32 @@
-import { Suspense, useMemo, useRef } from "react";
+import { Suspense, useEffect, useMemo, useRef } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { ContactShadows, Environment } from "@react-three/drei";
 import { Bloom, EffectComposer, Vignette } from "@react-three/postprocessing";
 import * as THREE from "three";
 import { prefersReducedMotion, sceneState } from "../motion/sceneState";
+import { reportProgress } from "../motion/loadState";
+
+// The 3D chunk has arrived; the HDRI download fills the next stretch.
+reportProgress(0.3);
+THREE.DefaultLoadingManager.onProgress = (_url, loaded, total) => {
+  if (total > 0) reportProgress(0.3 + 0.55 * (loaded / total));
+};
+
+/** Mounted once everything inside Suspense is ready: wait two frames, done. */
+function Ready() {
+  useEffect(() => {
+    let a = 0;
+    let b = 0;
+    a = requestAnimationFrame(() => {
+      b = requestAnimationFrame(() => reportProgress(1));
+    });
+    return () => {
+      cancelAnimationFrame(a);
+      cancelAnimationFrame(b);
+    };
+  }, []);
+  return null;
+}
 
 // Studio HDRI from Poly Haven (CC0), served locally. See public/hdri/CREDITS.md.
 const HDRI_URL = `${process.env.PUBLIC_URL}/hdri/studio_small_09_1k.hdr`;
@@ -312,6 +335,7 @@ export default function Scene3D() {
         <Environment files={HDRI_URL} environmentIntensity={1} />
         <BlockCube still={still} />
         <ContactShadows position={[0, -2.1, 0]} opacity={0.35} scale={10} blur={2.8} far={4} />
+        <Ready />
       </Suspense>
       <EffectComposer disableNormalPass multisampling={4}>
         <Bloom mipmapBlur luminanceThreshold={0.9} luminanceSmoothing={0.2} intensity={1.2} radius={0.75} />
