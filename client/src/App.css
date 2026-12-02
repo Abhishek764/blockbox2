@@ -1,10 +1,3 @@
-/* Hallmark · shape: Split stage, then one panel row · genre: modern-minimal · theme: Console (deal 2/3, seed decentralized-image-vault-pin-b927·22ffd825·2026-12-02·r0) · redesign: full
- * hero: Stage, full-bleed 3D behind · nav: hairline bar, wordmark and wallet state · footer: one line of facts · imagery: the product (a three.js cube of eight steel-framed glass blocks, the user's own gallery) · signature: the cube splits into blocks as you scroll to "Pin to IPFS" and one amber block leaves on "Share" · console: graphite, plus a static grain and scroll-driven motion by request
- * axes: dark/grotesk-sans/chromatic-amber · posture: restrained · contrast: pass · fold: pass · v2.0.0 */
-/* Hallmark · pre-emit critique: P4 H4 E4 S4 R5 V4 · weakest: P, a vault page can read as any dapp; the hero shows the actual contract address under the cube instead of a slogan wall */
-/* Hallmark · dropped glass panels, gradient text, the aurora backdrop, cursor parallax, orbiting cubes · the user asked for simple, sober and no cursor glow */
-/* Hallmark · motion beyond one reveal by request: GSAP scroll scenes and Lenis, all off under prefers-reduced-motion */
-/* Hallmark · direction revised by request (Lusion, Dragonfly): black ground, the cube drawn in colour ASCII until stored, numbered sections, a floating pill nav, crosshair frame marks, serif body under caps display */
 @import url("./tokens.css");
 @import url("./base.css");
 
