@@ -195,6 +195,19 @@ dd {
   color: var(--color-ink);
   background: var(--color-paper-2);
 }
+.nav-install {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  border: var(--rule-hair) solid var(--color-rule-2);
+  background: transparent;
+  font-family: var(--font-display);
+  cursor: pointer;
+}
+.nav-link:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
 .wordmark {
   display: inline-flex;
   align-items: center;

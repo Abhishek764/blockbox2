@@ -7,6 +7,7 @@ const ENV_ADDRESS = (process.env.REACT_APP_CONTRACT_ADDRESS || "").trim();
 const ENV_CHAIN_ID = Number(process.env.REACT_APP_CHAIN_ID || 0);
 const IS_PROD = process.env.NODE_ENV === "production";
 const LOCAL_CHAIN_ID = 1337;
+const SEPOLIA_CHAIN_ID = 11155111;
 
 function deployedChainIds() {
   return Object.keys(deployments)
@@ -28,5 +29,6 @@ export function getDeployment(chainId) {
 export function preferredChainId() {
   if (ENV_CHAIN_ID) return ENV_CHAIN_ID;
   const ids = deployedChainIds();
-  return ids.find((id) => id !== LOCAL_CHAIN_ID) || ids[0] || LOCAL_CHAIN_ID;
+  // A public build with no testnet deployment yet points people at Sepolia.
+  return ids.find((id) => id !== LOCAL_CHAIN_ID) || ids[0] || (IS_PROD ? SEPOLIA_CHAIN_ID : LOCAL_CHAIN_ID);
 }

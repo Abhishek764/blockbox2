@@ -1,11 +1,13 @@
-import { LogOut, Settings2, Share2 } from "lucide-react";
+import { Download, LogOut, Settings2, Share2 } from "lucide-react";
 import { getChain } from "../config/chains";
 import { shortAddress } from "../wallet/connectors";
 import Logo from "./Logo";
 import WalletIcon from "./WalletIcon";
+import { useInstallPrompt } from "../pwa/install";
 
 const Navbar = ({ account, walletKind, chainId, contractReady, onShare, onSettings, onDisconnect }) => {
   const chain = chainId != null ? getChain(chainId) : null;
+  const { canInstall, install } = useInstallPrompt();
   return (
     <header className="nav">
       <a className="wordmark" href="/" aria-label="Blockbox home">
@@ -17,6 +19,11 @@ const Navbar = ({ account, walletKind, chainId, contractReady, onShare, onSettin
         <nav className="nav-links" aria-label="Sections">
           <a className="nav-link hide-sm" href="#story-title">How it works</a>
           <a className="nav-link hide-sm" href="#proof-title">Contract</a>
+          {canInstall && (
+            <button type="button" className="nav-link nav-install" onClick={install}>
+              <Download size={15} strokeWidth={1.75} aria-hidden="true" /> Install app
+            </button>
+          )}
           <a className="btn btn--primary btn--sm" href="#closing-title">Open vault</a>
         </nav>
       )}
@@ -31,6 +38,11 @@ const Navbar = ({ account, walletKind, chainId, contractReady, onShare, onSettin
           <button type="button" className="btn btn--quiet hide-sm" onClick={onShare} disabled={!contractReady}>
             <Share2 size={16} strokeWidth={1.75} aria-hidden="true" /> Share
           </button>
+          {canInstall && (
+            <button type="button" className="icon-btn" onClick={install} aria-label="Install Blockbox as an app" title="Install app">
+              <Download size={18} strokeWidth={1.75} />
+            </button>
+          )}
           <button type="button" className="icon-btn" onClick={onSettings} aria-label="IPFS settings" title="IPFS settings">
             <Settings2 size={18} strokeWidth={1.75} />
           </button>
