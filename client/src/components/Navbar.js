@@ -13,6 +13,14 @@ const Navbar = ({ account, walletKind, chainId, contractReady, onShare, onSettin
         <span>Blockbox</span>
       </a>
 
+      {!account && (
+        <nav className="nav-links" aria-label="Sections">
+          <a className="nav-link hide-sm" href="#story-title">How it works</a>
+          <a className="nav-link hide-sm" href="#proof-title">Contract</a>
+          <a className="btn btn--primary btn--sm" href="#closing-title">Open vault</a>
+        </nav>
+      )}
+
       {account && (
         <div className="nav-actions">
           {chainId != null && (

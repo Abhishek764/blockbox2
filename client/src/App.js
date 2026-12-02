@@ -129,6 +129,13 @@ function App() {
         </div>
       )}
 
+      <div className="crosshairs" aria-hidden="true">
+        <span />
+        <span />
+        <span />
+        <span />
+      </div>
+
       <div className="frame">
         <Navbar
           account={account}

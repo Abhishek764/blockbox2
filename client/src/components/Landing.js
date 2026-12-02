@@ -223,7 +223,10 @@ const Landing = ({ onConnect }) => {
 
       <section ref={storyRef} className={`story ${reduced ? "is-static" : "is-live"}`} aria-labelledby="story-title">
         <div className="story-copy">
-          <h2 id="story-title">How it works</h2>
+          <h2 id="story-title">
+            <span className="sec-num" aria-hidden="true">01</span>
+            How it works
+          </h2>
           <ol className="story-steps">
             {STEPS.map((s, i) => (
               <li
@@ -247,6 +250,7 @@ const Landing = ({ onConnect }) => {
 
       <section className="proof" aria-labelledby="proof-title">
         <h2 id="proof-title" className="reveal">
+          <span className="sec-num" aria-hidden="true">02</span>
           One contract, four calls.
         </h2>
         <div className="panels proof-grid reveal">
@@ -290,7 +294,10 @@ const Landing = ({ onConnect }) => {
 
       <section className="closing" aria-labelledby="closing-title">
         <div className="closing-copy reveal">
-          <h2 id="closing-title">Open your vault.</h2>
+          <h2 id="closing-title">
+            <span className="sec-num" aria-hidden="true">03</span>
+            Open your vault.
+          </h2>
           <p className="lead">Connect a wallet. There is nothing to sign up for.</p>
           <WalletConnect onConnect={onConnect} emphasis="outline" />
         </div>

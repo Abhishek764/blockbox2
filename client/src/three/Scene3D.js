@@ -79,8 +79,8 @@ const FLOW_FRAG = /* glsl */ `
     vec2 warp = vec2(fbm(p * 1.2 + t), fbm(p * 1.2 - t + 4.0));
     float n = fbm(p + warp * 0.9 + vec2(t, -t * 0.5) + vec2(0.0, uScroll * 0.8));
 
-    vec3 base = vec3(0.045, 0.051, 0.062);
-    vec3 lift = vec3(0.115, 0.128, 0.148);
+    vec3 base = vec3(0.018, 0.02, 0.025);
+    vec3 lift = vec3(0.07, 0.077, 0.09);
     vec3 col = mix(base, lift, smoothstep(0.38, 0.9, n) * 0.6);
 
     // Two faint light sources: cool (an instrument) high right, amber (a person) low left.
@@ -344,7 +344,7 @@ export default function Scene3D() {
       camera={{ position: [0, 0.2, 7.2], fov: 36, near: 0.1, far: 40 }}
       gl={{ antialias: true, powerPreference: "high-performance" }}
     >
-      <color attach="background" args={["#0d0f12"]} />
+      <color attach="background" args={["#050608"]} />
       <directionalLight position={[3, 5, 4]} intensity={1.1} />
       <Flow still={still} />
       <Suspense fallback={null}>
