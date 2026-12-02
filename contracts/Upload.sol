@@ -1,50 +1,65 @@
 // SPDX-License-Identifier: GPL-3.0
 
-pragma solidity >=0.7.0 <0.9.0;
+pragma solidity ^0.8.24;
 
+/// @title Blockbox Upload registry
+/// @notice Stores IPFS URIs per owner and an allowlist of addresses that may
+///         read each owner's list. Files themselves live on IPFS and are public
+///         by CID; this contract only gates access to the list of CIDs.
 contract Upload {
-  
-  struct Access{
-     address user; 
-     bool access; //true or false
-  }
-  mapping(address=>string[]) value;
-  mapping(address=>mapping(address=>bool)) ownership;
-  mapping(address=>Access[]) accessList;
-  mapping(address=>mapping(address=>bool)) previousData;
+    struct Access {
+        address user;
+        bool access;
+    }
 
-  function add(address _user,string memory url) external {
-      value[_user].push(url);
-  }
-  function allow(address user) external {//def
-      ownership[msg.sender][user]=true; 
-      if(previousData[msg.sender][user]){
-         for(uint i=0;i<accessList[msg.sender].length;i++){
-             if(accessList[msg.sender][i].user==user){
-                  accessList[msg.sender][i].access=true; 
-             }
-         }
-      }else{
-          accessList[msg.sender].push(Access(user,true));  
-          previousData[msg.sender][user]=true;  
-      }
-    
-  }
-  function disallow(address user) public{
-      ownership[msg.sender][user]=false;
-      for(uint i=0;i<accessList[msg.sender].length;i++){
-          if(accessList[msg.sender][i].user==user){ 
-              accessList[msg.sender][i].access=false;  
-          }
-      }
-  }
+    mapping(address => string[]) private value;
+    mapping(address => mapping(address => bool)) private ownership;
+    mapping(address => Access[]) private accessList;
+    /// @dev 1-based index into accessList[owner]; 0 means never shared.
+    mapping(address => mapping(address => uint256)) private accessIndex;
 
-  function display(address _user) external view returns(string[] memory){
-      require(_user==msg.sender || ownership[_user][msg.sender],"You don't have access");
-      return value[_user];
-  }
+    event FileAdded(address indexed owner, string uri, uint256 index);
+    event AccessGranted(address indexed owner, address indexed user);
+    event AccessRevoked(address indexed owner, address indexed user);
 
-  function shareAccess() public view returns(Access[] memory){
-      return accessList[msg.sender];
-  }
+    /// @notice Append an IPFS URI to the caller's own list.
+    function add(string calldata uri) external {
+        require(bytes(uri).length > 0, "Empty URI");
+        value[msg.sender].push(uri);
+        emit FileAdded(msg.sender, uri, value[msg.sender].length - 1);
+    }
+
+    function allow(address user) external {
+        require(user != address(0), "Zero address");
+        require(user != msg.sender, "Cannot share with self");
+        ownership[msg.sender][user] = true;
+        uint256 idx = accessIndex[msg.sender][user];
+        if (idx != 0) {
+            accessList[msg.sender][idx - 1].access = true;
+        } else {
+            accessList[msg.sender].push(Access(user, true));
+            accessIndex[msg.sender][user] = accessList[msg.sender].length;
+        }
+        emit AccessGranted(msg.sender, user);
+    }
+
+    function disallow(address user) external {
+        require(ownership[msg.sender][user], "No access to revoke");
+        ownership[msg.sender][user] = false;
+        accessList[msg.sender][accessIndex[msg.sender][user] - 1].access = false;
+        emit AccessRevoked(msg.sender, user);
+    }
+
+    function display(address _user) external view returns (string[] memory) {
+        require(_user == msg.sender || ownership[_user][msg.sender], "You don't have access");
+        return value[_user];
+    }
+
+    function shareAccess() external view returns (Access[] memory) {
+        return accessList[msg.sender];
+    }
+
+    function hasAccess(address owner, address user) external view returns (bool) {
+        return owner == user || ownership[owner][user];
+    }
 }

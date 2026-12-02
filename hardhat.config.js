@@ -9,7 +9,12 @@ const accounts = DEPLOYER_KEY ? [DEPLOYER_KEY] : [];
 
 /** @type import('hardhat/config').HardhatUserConfig */
 module.exports = {
-  solidity: "0.8.9",
+  solidity: {
+    version: "0.8.24",
+    settings: {
+      optimizer: { enabled: true, runs: 200 },
+    },
+  },
   networks: {
     hardhat: {
       chainId: 1337,
@@ -37,7 +42,10 @@ module.exports = {
         }
       : {}),
   },
-  paths: {
-    artifacts: "./client/src/artifacts",
+  etherscan: {
+    apiKey: {
+      sepolia: process.env.ETHERSCAN_API_KEY || "",
+      polygonAmoy: process.env.POLYGONSCAN_API_KEY || "",
+    },
   },
 };
