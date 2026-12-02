@@ -116,8 +116,9 @@ const NETWORK_ICON = {
 const BEATS = {
   hero: { ...SCENE_REST },
   // ascii: 1 = the cube drawn as data, 0 = resolved into real glass.
-  storyIn: { x: 1.9, y: 0, scale: 0.95, turn: Math.PI * 0.5, explode: 0, share: 0, ascii: 1 },
-  connect: { turn: Math.PI, explode: 0, share: 0, ascii: 0.55 },
+  // Reached by the end of the hero scroll: already turning, parting, resolving.
+  storyIn: { x: 1.9, y: 0, scale: 1.05, turn: Math.PI * 0.6, explode: 0.22, share: 0, ascii: 0.7 },
+  connect: { turn: Math.PI, explode: 0, share: 0, ascii: 0.4 },
   pin: { turn: Math.PI * 1.4, explode: 1, share: 0, ascii: 0 },
   share: { turn: Math.PI * 1.7, explode: 0.25, share: 1, ascii: 0 },
   proof: { x: 1.9, y: 3.8, scale: 0.75, turn: Math.PI * 2.2, explode: 0, share: 0, ascii: 1 },
@@ -155,7 +156,12 @@ const Landing = ({ onConnect }) => {
           scrollTrigger: { trigger, start, end, scrub: 0.8 },
         });
 
-      scrub(".story", "top bottom", "top top", BEATS.hero, BEATS.storyIn);
+      // From the first scroll: the cube answers while the hero copy leaves.
+      scrub(".hero", "top top", "bottom top", BEATS.hero, BEATS.storyIn);
+      const heroOut = { trigger: ".hero", start: "top top", end: "75% top", scrub: 0.6 };
+      gsap.to(".hero-copy", { autoAlpha: 0, y: -48, ease: "none", scrollTrigger: heroOut });
+      gsap.to(".hero h1 .line", { yPercent: (i) => -45 * (i + 1), ease: "none", scrollTrigger: heroOut });
+      gsap.to(".hero-caption", { autoAlpha: 0, ease: "none", scrollTrigger: { ...heroOut, end: "35% top" } });
 
       const story = gsap.timeline({
         defaults: { ease: "power2.inOut", duration: 1 },
@@ -201,7 +207,10 @@ const Landing = ({ onConnect }) => {
     <div ref={root} className="landing">
       <section className="hero">
         <div className="hero-copy">
-          <h1>Your images, your keys, your chain.</h1>
+          <h1>
+            <span className="line">Your images,</span> <span className="line">your keys,</span>{" "}
+            <span className="line">your chain.</span>
+          </h1>
           <p className="lead">Pin images to IPFS and decide, on-chain, who can see them.</p>
           <WalletConnect onConnect={onConnect} />
         </div>

@@ -463,6 +463,9 @@ a.btn {
   font-size: var(--text-display);
   max-width: 11ch;
 }
+.hero-copy h1 .line {
+  display: block;
+}
 .lead {
   color: var(--color-ink-2);
   max-width: 34ch;
