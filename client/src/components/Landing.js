@@ -4,10 +4,12 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
 import NetworkEthereum from "@web3icons/react/icons/networks/NetworkEthereum";
 import NetworkPolygon from "@web3icons/react/icons/networks/NetworkPolygon";
-import { Hammer, HardDrive } from "lucide-react";
+import WalletMetamask from "@web3icons/react/icons/wallets/WalletMetamask";
+import { Hammer, HardDrive, ImageUp, KeyRound } from "lucide-react";
 import { CHAINS, chainLabel, getChain } from "../config/chains";
 import { getDeployment, preferredChainId } from "../contracts";
 import { prefersReducedMotion, SCENE_REST, sceneState } from "../motion/sceneState";
+import Scramble from "../motion/Scramble";
 import WalletConnect from "./WalletConnect";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
@@ -26,6 +28,75 @@ const STEPS = [
     body: "Grant or revoke read access per address. The allowlist lives in a contract anyone can read.",
   },
 ];
+
+// What the product shows at each step. The addresses are Hardhat's public
+// test accounts and the CID is the IPFS docs example, not user data.
+function StepCard({ index, active }) {
+  if (index === 0) {
+    return (
+      <>
+        <div className="step-card-head">
+          <WalletMetamask variant="branded" size={20} aria-hidden="true" />
+          <span>MetaMask</span>
+          <span className="chip chip--cool">Connected</span>
+        </div>
+        <dl className="step-card-rows">
+          <div>
+            <dt>Account</dt>
+            <dd><Scramble className="measured person" text="0xf39F…2266" play={active} /></dd>
+          </div>
+          <div>
+            <dt>Network</dt>
+            <dd>Hardhat Local <span className="measured muted">1337</span></dd>
+          </div>
+        </dl>
+      </>
+    );
+  }
+  if (index === 1) {
+    return (
+      <>
+        <div className="step-card-head">
+          <ImageUp size={18} strokeWidth={1.75} aria-hidden="true" />
+          <span>Pinning to IPFS</span>
+          <span className="chip chip--cool">Pinata</span>
+        </div>
+        <div className="step-card-meter" aria-hidden="true">
+          <span />
+        </div>
+        <dl className="step-card-rows">
+          <div>
+            <dt>CID</dt>
+            <dd><Scramble className="measured instrument" text="bafybeigdyrzt…55fbzdi" play={active} duration={1300} /></dd>
+          </div>
+          <div>
+            <dt>Call</dt>
+            <dd className="measured">add(uri)</dd>
+          </div>
+        </dl>
+      </>
+    );
+  }
+  return (
+    <>
+      <div className="step-card-head">
+        <KeyRound size={18} strokeWidth={1.75} aria-hidden="true" />
+        <span>Share access</span>
+        <span className="chip chip--person">Granted</span>
+      </div>
+      <dl className="step-card-rows">
+        <div>
+          <dt>To</dt>
+          <dd><Scramble className="measured person" text="0x7099…79C8" play={active} /></dd>
+        </div>
+        <div>
+          <dt>Call</dt>
+          <dd className="measured">allow(address)</dd>
+        </div>
+      </dl>
+    </>
+  );
+}
 
 const CALLS = [
   { sig: "add(uri)", body: "Append an IPFS URI to your own list." },
@@ -53,6 +124,7 @@ const BEATS = {
 
 const Landing = ({ onConnect }) => {
   const root = useRef(null);
+  const storyRef = useRef(null);
   const [step, setStep] = useState(0);
   const reduced = useMemo(prefersReducedMotion, []);
   const chainId = preferredChainId();
@@ -86,7 +158,13 @@ const Landing = ({ onConnect }) => {
           end: "+=240%",
           scrub: 0.8,
           pin: true,
-          onUpdate: (self) => setStep(Math.min(STEPS.length - 1, Math.floor(self.progress * STEPS.length))),
+          onUpdate: (self) => {
+            const at = Math.min(STEPS.length - 1, Math.floor(self.progress * STEPS.length));
+            setStep(at);
+            // Fill of the active step's bar, written straight to CSS: no re-render.
+            const local = Math.min(1, Math.max(0, self.progress * STEPS.length - at));
+            storyRef.current?.style.setProperty("--step-p", local.toFixed(3));
+          },
         },
       });
       story
@@ -123,10 +201,10 @@ const Landing = ({ onConnect }) => {
           {deployment ? (
             explorer ? (
               <a className="measured instrument" href={`${explorer}/address/${deployment.address}`} target="_blank" rel="noreferrer">
-                {deployment.address}
+                <Scramble text={deployment.address} duration={1400} />
               </a>
             ) : (
-              <span className="measured instrument">{deployment.address}</span>
+              <Scramble className="measured instrument" text={deployment.address} duration={1400} />
             )
           ) : (
             <span>not deployed yet</span>
@@ -134,16 +212,23 @@ const Landing = ({ onConnect }) => {
         </p>
       </section>
 
-      <section className={`story${reduced ? " is-static" : ""}`} aria-labelledby="story-title">
+      <section ref={storyRef} className={`story ${reduced ? "is-static" : "is-live"}`} aria-labelledby="story-title">
         <div className="story-copy">
           <h2 id="story-title">How it works</h2>
           <ol className="story-steps">
             {STEPS.map((s, i) => (
-              <li key={s.title} className={reduced || i === step ? "is-active" : ""} aria-current={i === step ? "step" : undefined}>
+              <li
+                key={s.title}
+                className={reduced || i === step ? "is-active" : i < step ? "is-done" : ""}
+                aria-current={i === step ? "step" : undefined}
+              >
                 <span className="story-bar" aria-hidden="true" />
                 <div>
                   <h3>{s.title}</h3>
                   <p>{s.body}</p>
+                  <div className="step-card">
+                    <StepCard index={i} active={reduced || i === step} />
+                  </div>
                 </div>
               </li>
             ))}
