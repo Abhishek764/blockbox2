@@ -9,14 +9,12 @@ import { prefersReducedMotion, sceneState } from "../motion/sceneState";
 const HDRI_URL = `${process.env.PUBLIC_URL}/hdri/studio_small_09_1k.hdr`;
 
 // three.js needs concrete colours; these mirror the Console tokens.
-const GLASS = "#e8ecf1";
-const SMOKE = "#56606b"; // graphite smoke inside the glass
-const AMBER = "#f0b54a"; // --color-accent: a person (the shared block)
-const STEEL = "#cfd4db";
+const GLASS = "#eef2f6";
+const STEEL = "#b4bcc6";
 
-// Light inside each block: one hue per stored image. The shared block keeps
-// amber (a person); the rest span the spectrum without flooding the page.
-const CORE_HUES = ["#38e1f0", "#ff6b6b", "#8b7cff", "#b6f36a", "#4c8dff", "#ff5fd2", "#4ff2b5", "#ffb547"];
+// One coloured glass block per stored image, around the spectrum. The last
+// one (front, top, right) is the shared block and stays amber: a person.
+const CORE_HUES = ["#38e1f0", "#ff5c7a", "#8b7cff", "#7cf06a", "#4c8dff", "#ff5fd2", "#3ff2c0", "#ffb547"];
 
 const BLOCK = 1; // each of the 8 blocks
 const GAP = 0.035;
@@ -65,13 +63,12 @@ const FLOW_FRAG = /* glsl */ `
     col += vec3(0.018, 0.032, 0.055) * smoothstep(1.1, 0.0, length(vUv - vec2(0.82, 0.78)));
     col += vec3(0.045, 0.03, 0.0) * smoothstep(0.9, 0.0, length(vUv - vec2(0.12, 0.12))) * 0.7;
 
-    // Dot-matrix grid, lit where the flow is bright and near the cube (right side).
-    vec2 grid = vUv * vec2(72.0, 40.5);
-    vec2 cell = fract(grid) - 0.5;
-    float dotMask = smoothstep(0.12, 0.04, length(cell));
-    float nearCube = smoothstep(0.75, 0.0, length((vUv - vec2(0.66, 0.5)) * vec2(1.6, 1.0)));
-    float pulse = 0.5 + 0.5 * sin(uTime * 0.8 - length(vUv - vec2(0.66, 0.5)) * 18.0);
-    col += vec3(0.22, 0.85, 0.95) * dotMask * (0.008 + 0.13 * nearCube * (0.45 + 0.55 * pulse)) * (0.6 + n);
+    // Prismatic haze behind the cube: the coloured glass lighting the fog.
+    vec2 d = (vUv - vec2(0.578, 0.5)) * vec2(48.0, 27.0); // plane units
+    float r = length(d);
+    float a = atan(d.y, d.x) + uTime * 0.06 + n * 1.5;
+    vec3 prism = 0.5 + 0.5 * cos(a + vec3(0.0, 2.1, 4.2));
+    col += prism * 0.075 * smoothstep(6.5, 0.5, r) * (0.55 + n);
 
     // Vignette keeps the edges under the UI quiet.
     col *= mix(0.72, 1.0, smoothstep(1.05, 0.25, length((vUv - 0.5) * vec2(1.4, 1.0))));
@@ -179,15 +176,25 @@ function useBlockAssets() {
             toneMapped: false,
           })
       ),
-      glass: new THREE.MeshPhysicalMaterial({ ...glassProps, attenuationColor: new THREE.Color(SMOKE) }),
-      amber: new THREE.MeshPhysicalMaterial({ ...glassProps, attenuationColor: new THREE.Color(SMOKE) }),
-      steel: new THREE.MeshStandardMaterial({ color: STEEL, metalness: 1, roughness: 0.14, envMapIntensity: 1.6 }),
+      // Coloured glass with a thin-film rainbow and a little dispersion.
+      glasses: CORE_HUES.map(
+        (hex) =>
+          new THREE.MeshPhysicalMaterial({
+            ...glassProps,
+            color: new THREE.Color(GLASS).lerp(new THREE.Color(hex), 0.5),
+            attenuationColor: new THREE.Color(hex),
+            attenuationDistance: 1.1,
+            iridescence: 1,
+            iridescenceIOR: 1.45,
+            iridescenceThicknessRange: [180, 720],
+            dispersion: 4,
+          })
+      ),
+      steel: new THREE.MeshStandardMaterial({ color: STEEL, metalness: 1, roughness: 0.2, envMapIntensity: 1.4 }),
     };
   }, []);
 }
 
-const TMP_SMOKE = new THREE.Color(SMOKE);
-const TMP_AMBER = new THREE.Color(AMBER);
 const V_LOCAL = new THREE.Vector3();
 const V_TARGET = new THREE.Vector3();
 const Q_SPIN = new THREE.Quaternion();
@@ -245,15 +252,13 @@ function BlockCube({ still }) {
       sb.scale.setScalar(sc);
     }
 
-    // The shared block warms from graphite smoke to amber as it leaves.
-    assets.amber.attenuationColor.copy(TMP_SMOKE).lerp(TMP_AMBER, s.share);
-
     // Cores breathe slowly and brighten when the blocks separate.
     clock.current += still ? 0 : dt;
     assets.hearts.forEach((m, i) => {
       const breath = Math.sin(clock.current * 1.3 + i * 0.8);
-      m.emissiveIntensity = 3 + s.explode * 2 + 0.8 * breath;
-      assets.halos[i].opacity = 0.55 + s.explode * 0.35 + 0.15 * breath;
+      const lift = i === SHARED ? s.share * 2.5 : 0; // the shared block flares as it leaves
+      m.emissiveIntensity = 3 + s.explode * 2 + lift + 0.8 * breath;
+      assets.halos[i].opacity = Math.min(1, 0.55 + s.explode * 0.35 + lift * 0.2 + 0.15 * breath);
     });
     hearts.current.forEach((h) => {
       if (h) h.rotation.y += still ? 0 : dt * 0.6;
@@ -268,7 +273,7 @@ function BlockCube({ still }) {
             <group key={i} ref={(el) => (blocks.current[i] = el)}>
               <mesh geometry={assets.heart} material={assets.hearts[i]} ref={(el) => (hearts.current[i] = el)} />
               <sprite material={assets.halos[i]} scale={0.95} renderOrder={10} />
-              <mesh geometry={assets.core} material={assets.glass} />
+              <mesh geometry={assets.core} material={assets.glasses[i]} />
               {assets.bars.map((bar, j) => (
                 <mesh key={j} geometry={assets.barGeoms[bar.axis]} material={assets.steel} position={bar.pos} />
               ))}
@@ -279,7 +284,7 @@ function BlockCube({ still }) {
       <group ref={shared}>
         <mesh geometry={assets.heart} material={assets.hearts[SHARED]} ref={(el) => (hearts.current[SHARED] = el)} />
         <sprite material={assets.halos[SHARED]} scale={0.95} renderOrder={10} />
-        <mesh geometry={assets.core} material={assets.amber} />
+        <mesh geometry={assets.core} material={assets.glasses[SHARED]} />
         {assets.bars.map((bar, j) => (
           <mesh key={j} geometry={assets.barGeoms[bar.axis]} material={assets.steel} position={bar.pos} />
         ))}
