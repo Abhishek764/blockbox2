@@ -5,6 +5,7 @@ import { Bloom, EffectComposer, Vignette } from "@react-three/postprocessing";
 import * as THREE from "three";
 import { prefersReducedMotion, sceneState } from "../motion/sceneState";
 import { reportProgress } from "../motion/loadState";
+import { AsciiEffect } from "./AsciiEffect";
 
 // The 3D chunk has arrived; the HDRI download fills the next stretch.
 reportProgress(0.3);
@@ -316,6 +317,21 @@ function BlockCube({ still }) {
   );
 }
 
+/** The glyph pass. Cell size follows device pixels; mix follows the scroll. */
+function Ascii() {
+  const dpr = useThree((s) => s.viewport.dpr);
+  const effect = useMemo(() => new AsciiEffect(), []);
+  const mix = useRef(sceneState.ascii);
+  useEffect(() => {
+    effect.cell = Math.round(9 * dpr);
+  }, [effect, dpr]);
+  useFrame((_, dt) => {
+    mix.current += (sceneState.ascii - mix.current) * (1 - Math.exp(-dt * 5));
+    effect.mix = mix.current;
+  });
+  return <primitive object={effect} dispose={null} />;
+}
+
 /* ------------------------------------------------------------------ */
 
 export default function Scene3D() {
@@ -338,6 +354,7 @@ export default function Scene3D() {
         <Ready />
       </Suspense>
       <EffectComposer disableNormalPass multisampling={4}>
+        <Ascii />
         <Bloom mipmapBlur luminanceThreshold={0.9} luminanceSmoothing={0.2} intensity={1.2} radius={0.75} />
         <Vignette eskil={false} offset={0.25} darkness={0.55} />
       </EffectComposer>

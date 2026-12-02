@@ -7,6 +7,7 @@ export const sceneState = {
   turn: 0, // extra rotation (radians) layered on the idle spin
   explode: 0, // 0 = one cube, 1 = eight separated blocks
   share: 0, // 0..1, the amber block sliding out to another wallet
+  ascii: 1, // 1 = drawn in glyphs (data), 0 = real glass (stored)
 };
 
 export const SCENE_REST = { ...sceneState };

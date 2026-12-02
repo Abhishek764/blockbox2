@@ -115,12 +115,13 @@ const NETWORK_ICON = {
 // Keyframes for the cube, one per beat of the page.
 const BEATS = {
   hero: { ...SCENE_REST },
-  storyIn: { x: 1.9, y: 0, scale: 0.95, turn: Math.PI * 0.5, explode: 0, share: 0 },
-  connect: { turn: Math.PI, explode: 0, share: 0 },
-  pin: { turn: Math.PI * 1.4, explode: 1, share: 0 },
-  share: { turn: Math.PI * 1.7, explode: 0.25, share: 1 },
-  proof: { x: 1.9, y: 3.8, scale: 0.75, turn: Math.PI * 2.2, explode: 0, share: 0 },
-  closing: { x: 1.85, y: 0, scale: 0.95, turn: Math.PI * 3, explode: 0, share: 0 },
+  // ascii: 1 = the cube drawn as data, 0 = resolved into real glass.
+  storyIn: { x: 1.9, y: 0, scale: 0.95, turn: Math.PI * 0.5, explode: 0, share: 0, ascii: 1 },
+  connect: { turn: Math.PI, explode: 0, share: 0, ascii: 0.55 },
+  pin: { turn: Math.PI * 1.4, explode: 1, share: 0, ascii: 0 },
+  share: { turn: Math.PI * 1.7, explode: 0.25, share: 1, ascii: 0 },
+  proof: { x: 1.9, y: 3.8, scale: 0.75, turn: Math.PI * 2.2, explode: 0, share: 0, ascii: 1 },
+  closing: { x: 1.85, y: 0, scale: 0.95, turn: Math.PI * 3, explode: 0, share: 0, ascii: 0 },
 };
 
 const Landing = ({ onConnect }) => {
